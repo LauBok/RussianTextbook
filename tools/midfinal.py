@@ -884,6 +884,26 @@ def corpus():
     return out
 
 
+def first_half(data):
+    """期末卷里第 1–50 课所占的分值比例：每题的分值按它 lessons 里各课平均分摊。"""
+    tot = fh = 0.0
+    for sec in layout(data):
+        for b in sec["blocks"]:
+            it = b["item"]
+            if b["type"] in MULTI:
+                units = [(it.get("lessons") or [], len(b["nums"]))]
+            elif "qs" in b:
+                units = [(q.get("lessons") or it.get("lessons") or [], qpoints(q)) for _, q in b["qs"]]
+            else:
+                units = [(it.get("lessons") or [], 1)]
+            for ls, w in units:
+                ns = [int(m.group(1)) for x in ls if (m := re.fullmatch(r"L(\d+)", str(x)))]
+                if ns:
+                    tot += w
+                    fh += w * sum(x <= 50 for x in ns) / len(ns)
+    return fh / tot if tot else 0.0
+
+
 def check(only=None):
     base = corpus()
     n = 0
@@ -906,6 +926,13 @@ def check(only=None):
                     print(f"{code} {it.get('id')}：文章 {k} 词")
         for g, s in mine.items():
             base.setdefault(g, s)
+        if code.startswith("F"):
+            fh = first_half(d)
+            msg = f"{code}：以第 1–50 课为主要考点的分值约占 {fh:.0%}（按每题 lessons 平均分摊）"
+            if not 0.33 <= fh <= 0.5:
+                msg += "　应约占四成（33%–50%），调整题目或如实改 lessons"
+                n += 1
+            print(msg)
         for (no, t, k), xs in answer_groups(d).items():
             pos = [a for _, a in xs]
             c = Counter(pos)
