@@ -93,7 +93,7 @@ sections:
         genre: 记叙            # 记叙、说明、书信、邮件、对话、聊天、通知（只给编者看，页面上不显示）
         text: |                # 段落之间空行，构建时自动编段号；对话写成 ::: {.dialogue lang="ru"} 块，每个话轮一行 [А́нна]{.sp} ……，每个话轮算一段
           ...
-        glossary: [...]        # 可选：超出考试范围的词给汉语意思；整卷、题组、小题都可以写 glossary
+        glossary: [...]        # 可选：超出考试范围的词给汉语意思；每篇期中最多 3 个、期末最多 5 个
         passage_zh: |
           ...
         lessons: [L24]         # 本篇各题的默认课号，题里可再写
@@ -112,6 +112,10 @@ sections:
   - `fact`、`negative`、`inference`、`purpose`：`stem`、4 个 `options`、`answer`。
   - `vocab`、`reference`：另写 `highlight`（文中被考的词，要在该段原样出现）和 `paragraph`（第几段，1 起）；印刷版加阴影，网页做这道题时高亮。
   - `insert`：文中写四个位置 `[■A]` `[■B]` `[■C]` `[■D]`（各一个）；题里写 `sentence`（要插入的句子）、`answer`（字母）。不写 `stem`、`options`。
+  - `select`（M04 起）：`paragraph`、`stem`（如 [Како́е предложе́ние говори́т, почему́ Ни́на опозда́ла?]{.ru}）、`answer`（该段第几句，0 起；句子按 . ? ! … 切分，说话人和插入标记不算）。
+  - `summary`（M08 起）：`intro`（导语，俄语）、6 个 `options`、`answer` 是 3 个下标；2 分（选对 2 项得 1 分）。
+  - `table`（M08 起）：`categories`（2–3 个类别，俄语）、`statements`（5–7 条，俄语）、`answer` 是每条的类别下标，`-1` 表示“都不是”；2 分（错 1 条得 1 分）。
+  - M08 起每篇阅读必有一道 `summary` 或 `table`。
 - **`choice` 单项选择**：`stem` 里的空位写 `___`，4 个 `options`。
 - **`cloze` 完形填空**：可选 `title`；`text` 里的空位依次写 `{{1}}` `{{2}}`……；`blanks` 每空一组 4 个选项，`answer` 每空一个下标；`passage_zh`；`why` 逐空写“第 N 空：……”。
 - **`completion` 文本填空**：`text` 里的空位依次写 `(i)` `(ii)` `(iii)`；`blanks` 每空一组选项（单空期中 4 个、期末 5 个；双空、三空每空 3 个），`answer` 每空一个下标；全部选对才得 1 分。

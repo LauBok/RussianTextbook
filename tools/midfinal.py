@@ -35,9 +35,9 @@ SEC_NO = {"short": "一", "reading": "二", "structure": "三"}
 PART_ORDER = {"short": ["forms", "daily"],
               "structure": ["choice", "cloze", "completion", "equivalence", "errors", "build"]}
 CHOICE_Q = {"fact", "negative", "inference", "purpose", "vocab", "reference"}
-QTYPES = CHOICE_Q | {"insert"}
+QTYPES = CHOICE_Q | {"insert", "select", "summary", "table"}
 QTYPE_ZH = {"fact": "事实细节", "negative": "否定事实", "inference": "推断", "purpose": "作者意图", "vocab": "词义",
-            "reference": "指代", "insert": "句子插入", "forms": "词形变化", "daily": "日常材料", "choice": "单项选择",
+            "reference": "指代", "insert": "句子插入", "select": "句子选择", "summary": "内容概要", "table": "归类表", "forms": "词形变化", "daily": "日常材料", "choice": "单项选择",
             "cloze": "完形填空", "completion": "文本填空", "equivalence": "句子等价", "errors": "语法改错", "build": "语序"}
 PART_TASK = {
     "forms": "阅读下面的短文，在每个空里写出括号中的词在句中应有的形式。",
@@ -51,13 +51,18 @@ PART_TASK = {
 }
 READING_TASK = "阅读下面的文章，回答问题。"
 INSERT_STEM = "Куда́ лу́чше всего́ поста́вить э́то предложе́ние?"
+SUMMARY_TASK = "下面是文章概要的第一句。选出最能概括文章主要内容的三项（2 分）。"
+TABLE_TASK = "根据文章，把每一条归入相应的一类；都不属于的，选“都不是”（2 分）。"
+NONE_CAT = "都不是"
 LETTERS = "ABCDEFGHI"
 ROMAN = ["i", "ii", "iii"]
 MULTI = ("forms", "cloze")          # 一个题组里每空一个题号
 
 
-def qpoints(_=None):
-    return 1
+def qpoints(q_or_kind=None):
+    """每小题的分值：summary、table 2 分，其余 1 分（词形变化、完形每空 1 分）。"""
+    k = q_or_kind if isinstance(q_or_kind, str) or q_or_kind is None else q_or_kind.get("qtype")
+    return 2 if k in ("summary", "table") else 1
 
 
 def is_paper(path):
@@ -134,7 +139,7 @@ def block_points(b):
     if b["type"] in MULTI:
         return len(b["nums"])
     if b["type"] in ("daily", "passage"):
-        return len(b["qs"])
+        return sum(qpoints(q) for _, q in b["qs"])
     return 1
 
 
@@ -275,6 +280,41 @@ def paragraphs(text):
     return [t for k, t in blocks_of(text) if k == "p"]
 
 
+SENT_END = re.compile(r"[.?!…]+[»”’\"')\]]*(?=\s|$)")
+
+
+def split_sentences(par):
+    """一段切成片段：[(句子文本 或 None, 原文片段)]，None 表示不是句子（插入标记、说话人、空白）。"""
+    s = par.replace("\n", " ")
+    pieces, pos = [], 0
+    for m in SENT_END.finditer(s):
+        pieces.append(s[pos:m.end()])
+        pos = m.end()
+    if s[pos:].strip():
+        pieces.append(s[pos:])
+    out = []
+    for p in pieces:
+        lead = re.match(r"^(\s*(?:\[■[A-D]\]\s*|\[[^\[\]]*\]\{\.sp\}\s*)*)", p).group(1)
+        body = p[len(lead):]
+        if lead:
+            out.append((None, lead))
+        if re.search(r"[А-Яа-яЁёA-Za-z0-9]", INSERT.sub("", body)):
+            out.append((body.strip(), body))
+        elif body:
+            out.append((None, body))
+    return out
+
+
+def sentences(par):
+    return [t for t, _ in split_sentences(par) if t is not None]
+
+
+def select_sentences(item, q):
+    ps = paragraphs(unru(item.get("text", "")))
+    k = int(q.get("paragraph") or 1) - 1
+    return [INSERT.sub("", x).strip() for x in sentences(ps[k])] if 0 <= k < len(ps) else []
+
+
 def find_highlight(par, hl):
     """highlight 在段落里的位置 (start, end)（优先找前后不接字母的整词），找不到为 None。"""
     h = plain(hl).strip()
@@ -350,6 +390,9 @@ h2.part .min { font-weight: 400; font-size: 10pt; color: var(--muted); margin-le
 .opts.c2 { grid-template-columns: repeat(2, 1fr); }
 .opts.c1 { grid-template-columns: 1fr; }
 .quote { border: .6pt solid var(--rule); padding: 3pt 8pt; margin: 3pt 0 3pt 1.4em; font-family: "PT Serif", serif; }
+table.cls { border-collapse: collapse; margin: 3pt 0 3pt 1.4em; font-size: 10pt; }
+table.cls th, table.cls td { border: .6pt solid var(--rule); padding: 2pt 6pt; }
+table.cls td.box { text-align: center; width: 14mm; }
 .cb { display: inline-block; min-width: 18mm; border-bottom: .7pt solid var(--ink); text-align: center; font: 8pt "PT Sans", sans-serif; color: var(--muted); line-height: 1.1; }
 .gre { display: flex; gap: 8pt; margin: 3pt 0 3pt 1.4em; }
 .gre .col { border: .6pt solid var(--rule); min-width: 34mm; }
@@ -440,9 +483,20 @@ def glossary_md(item):
         ru(x["ru"]) + (f" {x['pos']}" if x.get("pos") else "") + f" {x['zh']}" for x in g if isinstance(x, dict)) + "\n:::\n"
 
 
-def q_md(n, q):
+def q_md(n, q, item=None):
     qt = q.get("qtype", "fact")
     head = f'<span class="qn">{n}.</span>'
+    if qt == "select":
+        return f'<div class="q"><p>{head}<span lang="ru">{inline_md(ru(q["stem"]))}</span></p>{opts_html(select_sentences(item, q))}</div>'
+    if qt == "summary":
+        return (f'<div class="q"><p>{head}{SUMMARY_TASK}</p><div class="quote" lang="ru">{inline_md(ru(unru(q["intro"])))}</div>'
+                f'{opts_html(q["options"], box=True)}</div>')
+    if qt == "table":
+        cats = [ru(c) for c in q["categories"]] + [NONE_CAT]
+        rows = "".join(f"<tr><td lang='ru'>{LETTERS[i]}. {inline_md(ru(x))}</td>" + '<td class="box">☐</td>' * len(cats) + "</tr>"
+                       for i, x in enumerate(q["statements"]))
+        th = "".join(f"<th>{inline_md(c)}</th>" for c in cats)
+        return f'<div class="q"><p>{head}{TABLE_TASK}</p><table class="cls"><tr><th></th>{th}</tr>{rows}</table></div>'
     if qt == "insert":
         return (f'<div class="q"><p>{head}<span lang="ru">{inline_md(INSERT_STEM)}</span></p>'
                 f'<div class="quote" lang="ru">{inline_md(unru(q["sentence"]))}</div>{opts_html(["■A", "■B", "■C", "■D"])}</div>')
@@ -539,7 +593,7 @@ def paper_md(lay):
                 it = b["item"]
                 out.append(f'<p class="ptask">{READING_TASK}<span class="qrange">（第 {range_text(nums)} 题）</span></p>\n')
                 out += [passage_md(it, b["qs"]), glossary_md(it)]
-                out += [q_md(n, q) + "\n" for n, q in b["qs"]]
+                out += [q_md(n, q, it) + "\n" for n, q in b["qs"]]
                 continue
             if t in ("forms", "daily", "cloze"):
                 out.append(f'<p class="ptask">{PART_TASK[t]}<span class="qrange">（第 {range_text(nums)} 题）</span></p>\n')
@@ -573,8 +627,16 @@ def paper_html(code, data):
     return f"<section class='exam'>{head}{book.pandoc(paper_md(lay), code)}</section>"
 
 
-def answer_of(kind, q):
+def answer_of(kind, q, item=None):
     a = q.get("answer")
+    if kind == "select":
+        ss = select_sentences(item, q) if item else []
+        return f"{LETTERS[a]}. {ru(ss[a])}" if isinstance(a, int) and 0 <= a < len(ss) else str(a)
+    if kind == "summary":
+        return "、".join(f"{LETTERS[x]}" for x in sorted(a or []))
+    if kind == "table":
+        cats = list(q.get("categories") or [])
+        return "；".join(f"{LETTERS[i]} {plain(cats[c]) if isinstance(c, int) and 0 <= c < len(cats) else NONE_CAT}" for i, c in enumerate(a or []))
     if kind in CHOICE_Q or kind in ("daily", "choice"):
         return f"{LETTERS[a]}. {ru(q['options'][a])}" if isinstance(a, int) and 0 <= a < len(q.get("options") or []) else str(a)
     if kind == "insert":
@@ -621,7 +683,7 @@ def key_md(code, data):
             elif t in ("passage", "daily"):
                 for n, q in b["qs"]:
                     kind = q.get("qtype", "fact") if t == "passage" else "daily"
-                    out += [f"**{n}.** {answer_of(kind, q)}　[{str(q.get('why', '')).strip()}]{{.why}}", ""]
+                    out += [f"**{n}.** {answer_of(kind, q, it)}　[{str(q.get('why', '')).strip()}]{{.why}}", ""]
                 if it.get("passage_zh"):
                     out += ["文章参考译文：", "", it["passage_zh"].strip(), ""]
                 if it.get("realia_zh"):
@@ -639,7 +701,7 @@ def key_md(code, data):
 HOWTO = """
 ## 得分怎么看
 
-每小题 1 分（词形变化、完形填空每空 1 分）；文本填空有几个空的，全部选对才得分；句子等价两项都选对才得分。做完用书末答案对分，分别算出三个部分的得分和总分，再用总分除以满分得出正确率。
+每小题 1 分（词形变化、完形填空每空 1 分），内容概要和归类表 2 分（内容概要选对 2 项得 1 分；归类表错 1 条得 1 分）；文本填空有几个空的，全部选对才得分；句子等价两项都选对才得分。做完用书末答案对分，分别算出三个部分的得分和总分，再用总分除以满分得出正确率。
 
 | 正确率 | 说明 | 下一步 |
 |---|---|---|
@@ -658,7 +720,8 @@ def inline_strings(data):
             it = b["item"]
             qs = [q for _, q in b.get("qs", [])] + ([it] if b["type"] == "choice" else [])
             for q in qs:
-                xs += [ru(q.get("stem", "")), *[ru(o) for o in q.get("options") or []], unru(q.get("sentence", ""))]
+                xs += [ru(q.get("stem", "")), *[ru(o) for o in q.get("options") or []], unru(q.get("sentence", "")),
+                       ru(unru(q.get("intro", ""))), *[ru(x) for x in q.get("statements") or []], *[ru(c) for c in q.get("categories") or []]]
             xs += [ru(it.get("text", "")), ru(it.get("context", "")), *[ru(o) for o in it.get("options") or []],
                    *[ru(o) for bl in it.get("blanks") or [] for o in bl], *[unru(x) for x in it.get("tiles") or []]]
             if b["type"] == "errors":
@@ -805,7 +868,7 @@ def group_name(no, t, k):
 
 
 def corpus():
-    """课文、教材练习、练习册、旧试卷册的全部 8 词片段 → 出处。"""
+    """课文、教材练习（含第一册期中 T1、期末 T2、第二册入册测试 B2-T0）、练习册、K 卷的全部 8 词片段 → 出处。"""
     out = {}
     for p in sorted((ROOT / "lessons").glob("*.md")):
         for g in grams(p.read_text(encoding="utf-8")):

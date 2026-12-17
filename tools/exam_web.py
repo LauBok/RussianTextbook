@@ -217,14 +217,23 @@ def passage_markup(item, qs):
             out.append(t)
             continue
         k += 1
-        body = t.replace("\n", " ")
-        for p, h, n in hls:
-            if n in done or p not in (None, k):
+        pieces, si = [], 0
+        for sent, raw in ex.split_sentences(t.replace("\n", " ")):
+            if sent is None:
+                pieces.append(raw)
                 continue
-            pos = find_highlight(body, h)
-            if pos:
-                body = body[:pos[0]] + f'<span class="hl" data-q="{n}">' + body[pos[0]:pos[1]] + "</span>" + body[pos[1]:]
-                done.add(n)
+            b = raw
+            for p, h, n in hls:
+                if n in done or p not in (None, k):
+                    continue
+                pos = find_highlight(b, h)
+                if pos:
+                    b = b[:pos[0]] + f'<span class="hl" data-q="{n}">' + b[pos[0]:pos[1]] + "</span>" + b[pos[1]:]
+                    done.add(n)
+            lead = re.match(r"^\s*", b).group(0)
+            pieces.append(f'{lead}<span class="sent" data-p="{k}" data-s="{si}">{b.strip()}</span> ')
+            si += 1
+        body = "".join(pieces).strip()
         body = INSERT.sub(lambda m: f'<button type="button" class="ins" data-k="{m.group(1)}" aria-label="■{m.group(1)}">■</button>', body)
         sp = re.match(r"^(\[[^\[\]]*\]\{\.sp\})\s*", body)
         if sp:   # 对话：段号、说话人、话语三栏
@@ -250,8 +259,8 @@ def exam_data(code, data):
     lay = layout(data)
     secs, screens, units, ctx = [], [], [], {}
 
-    def unit(uid, n, lessons, sec):
-        units.append({"id": uid, "n": n, "pts": 1, "lessons": [str(x) for x in lessons or []], "sec": sec, "scr": len(screens)})
+    def unit(uid, n, lessons, sec, pts=1):
+        units.append({"id": uid, "n": n, "pts": pts, "lessons": [str(x) for x in lessons or []], "sec": sec, "scr": len(screens)})
 
     for si, sec in enumerate(lay):
         secs.append({"key": sec["key"], "no": sec["no"], "title": sec["title"], "minutes": sec["minutes"],
@@ -306,10 +315,20 @@ def exam_data(code, data):
                     if qt == "insert":
                         s.update(stem=F.add(ex.ru(ex.INSERT_STEM), True, T), sentence=F.add(ex.ru(unru(q.get("sentence", ""))), True, GL),
                                  answer=q.get("answer"))
+                    elif qt == "select":
+                        s.update(stem=F.add(ex.ru(q.get("stem", "")), True, T), paragraph=int(q.get("paragraph") or 1),
+                                 answer=q.get("answer"), opts=[F.add(ex.ru(x), True) for x in ex.select_sentences(it, q)])
+                    elif qt == "summary":
+                        s.update(stem=F.add(ex.SUMMARY_TASK, True), intro=F.add(ex.ru(unru(q.get("intro", ""))), True, T),
+                                 opts=[F.add(ex.ru(o), True, T) for o in q.get("options") or []], answer=q.get("answer"))
+                    elif qt == "table":
+                        s.update(stem=F.add(ex.TABLE_TASK, True),
+                                 cats=[F.add(ex.ru(c), True, T) for c in q.get("categories") or []] + [ex.NONE_CAT],
+                                 rows=[F.add(ex.ru(x), True, T) for x in q.get("statements") or []], answer=q.get("answer"))
                     else:
                         s.update(stem=F.add(ex.ru(q.get("stem", "")), True, T), opts=[F.add(ex.ru(o), True, T) for o in q.get("options") or []],
                                  answer=q.get("answer"), hl=n if q.get("highlight") else None)
-                    unit(f"q{n}", n, q.get("lessons") or it.get("lessons"), si)
+                    unit(f"q{n}", n, q.get("lessons") or it.get("lessons"), si, ex.qpoints(q if t == "passage" else None))
                     screens.append(s)
             else:
                 n = b["n"]

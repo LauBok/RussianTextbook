@@ -1031,6 +1031,9 @@ def check_midfinal(paths):
             for b in sec["blocks"]:
                 it, t = b["item"], b["type"]
                 where = f"{it.get('id') or t}"
+                limit = 3 if code.startswith("M") else 5
+                if t in ("passage", "daily", "forms", "cloze") and len(it.get("glossary") or []) > limit:
+                    out.append((where, "注释", f"glossary 有 {len(it['glossary'])} 个，每篇{'期中' if limit == 3 else '期末'}最多 {limit} 个"))
                 for gl in it.get("glossary") or []:
                     if not (isinstance(gl, dict) and gl.get("ru") and gl.get("zh")):
                         out.append((where, "格式", "glossary 每项要有 ru 和 zh"))
@@ -1086,12 +1089,53 @@ def check_midfinal(paths):
                         out.append((where, "格式", "有插入题时文中要有 [■A] [■B] [■C] [■D] 各一个"))
                     if ins and not has_ins:
                         out.append((where, "格式", "文中有 ■ 标记但没有插入题"))
+                    num = int(code[1:]) if code[1:].isdigit() else 0
+                    allowed_q = set(mf.CHOICE_Q | {"insert", "select", "summary", "table"})
+                    if code.startswith("M"):
+                        if num <= 3:
+                            allowed_q = {"fact", "negative", "vocab", "reference", "inference"}
+                        elif num <= 7:
+                            allowed_q = {"fact", "negative", "vocab", "reference", "inference", "insert", "select"}
+                    if t == "passage":
+                        qts = [q.get("qtype", "fact") for _, q in b["qs"]]
+                        for x in sorted(set(qts) - allowed_q):
+                            out.append((where, "题型", f"{code} 还不用 {x}"))
+                        if (code.startswith("F") or num >= 8) and not ({"summary", "table"} & set(qts)):
+                            out.append((where, "题型", "这一篇要有一道 summary 或 table"))
                     for n, q in b["qs"]:
                         qw = f"{where} 第 {n} 题"
                         qt = q.get("qtype", "fact") if t == "passage" else "daily"
                         common(qw, {**q, "lessons": q.get("lessons") or it.get("lessons")})
                         if t == "passage" and qt not in mf.QTYPES:
                             out.append((qw, "格式", f"qtype 应为 {sorted(mf.QTYPES)} 之一"))
+                        if qt == "select":
+                            ss = mf.select_sentences(it, q)
+                            ru.append((qw, q.get("stem", ""), True))
+                            if not ss:
+                                out.append((qw, "格式", "select 题的 paragraph 不对"))
+                            elif not isinstance(q.get("answer"), int) or not 0 <= q["answer"] < len(ss):
+                                out.append((qw, "格式", f"select 题 answer 应为该段句子下标 0–{len(ss) - 1}"))
+                            elif len(ss) < 3:
+                                out.append((qw, "格式", "select 题所在的段至少要有 3 句"))
+                            continue
+                        if qt == "summary":
+                            o, a = q.get("options") or [], q.get("answer") or []
+                            if len(o) != 6 or not isinstance(a, list) or len(set(a)) != 3 or not all(isinstance(x, int) and 0 <= x < 6 for x in a):
+                                out.append((qw, "格式", "summary：6 个 options，answer 是 3 个不同的下标"))
+                            if not q.get("intro"):
+                                out.append((qw, "格式", "summary 缺 intro（导语）"))
+                            ru.append((qw, q.get("intro", ""), True))
+                            for x in o:
+                                ru.append((qw, x, True))
+                            continue
+                        if qt == "table":
+                            cats, sts, a = q.get("categories") or [], q.get("statements") or [], q.get("answer") or []
+                            if not 2 <= len(cats) <= 3 or not 5 <= len(sts) <= 7 or len(a) != len(sts) \
+                                    or not all(isinstance(x, int) and -1 <= x < len(cats) for x in a):
+                                out.append((qw, "格式", "table：2–3 个 categories、5–7 条 statements，answer 每条一个类别下标（-1 = 都不是）"))
+                            for x in list(cats) + list(sts):
+                                ru.append((qw, x, True))
+                            continue
                         if qt == "insert":
                             if q.get("answer") not in list("ABCD"):
                                 out.append((qw, "格式", "插入题 answer 写字母 A–D"))

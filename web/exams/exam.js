@@ -90,6 +90,8 @@
     if (s.k === "cloze") return v === blankOf(s, u.n).answer ? 1 : 0;
     if (v == null) return 0;
     switch (s.k === "q" ? s.qt : s.k) {
+      case "summary": { const c = (v || []).filter((x) => s.answer.includes(x)).length; return c >= 3 ? 2 : c === 2 ? 1 : 0; }
+      case "table": { if (!Array.isArray(v)) return 0; const w = s.answer.filter((a, i) => v[i] !== a).length; return w === 0 ? 2 : w === 1 ? 1 : 0; }
       case "completion": return eqArr(v, s.answer) ? 1 : 0;
       case "equivalence": return Array.isArray(v) && v.length === 2 && v.every((x) => s.answer.includes(x)) ? 1 : 0;
       case "build": return eqArr(v, s.answer) || (s.accept || []).some((a) => eqArr(v, a)) ? 1 : 0;
@@ -376,6 +378,20 @@
       const m = $(`.hl[data-q="${s.hl}"]`, body);
       if (m) { m.classList.add("on"); setTimeout(() => scrollInto(left, m), 0); }
     }
+    if (s.qt === "select") {
+      body.classList.add("pick-mode");
+      const sents = $$(`.sent[data-p="${s.paragraph}"]`, body);
+      if (sents[0]) { sents[0].closest("p").classList.add("focus"); setTimeout(() => scrollInto(left, sents[0]), 0); }
+      sents.forEach((x) => {
+        const i = +x.dataset.s;
+        if (review()) { if (i === s.answer) x.classList.add("right"); else if (i === v) x.classList.add("wrong"); return; }
+        x.classList.add("pick"); x.tabIndex = 0; x.setAttribute("role", "button");
+        if (i === v) x.classList.add("sel");
+        const pick = () => { sents.forEach((y) => y.classList.remove("sel")); x.classList.add("sel"); setAns("q" + s.n, i); updateSel(); };
+        x.onclick = (e) => { if (e.target.closest(".gw")) return; pick(); };
+        x.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+      });
+    }
     if (s.qt === "insert") {
       body.classList.add("show-ins");
       const show = (k, cls) => {
@@ -420,6 +436,46 @@
       updateSel = () => { const x = S.ans[id]; opts.forEach((b, i) => b.classList.toggle("sel", !review() && "ABCD"[i] === x)); };
       updateSel(); right.append(box);
       why(right, s, null);
+      return;
+    }
+    if (s.qt === "select") {
+      const st = h("p", "hint");
+      updateSel = () => { const x = S.ans[id]; st.innerHTML = x != null ? `<span class="ru">${s.opts[x]}</span>` : ""; };
+      updateSel(); right.append(st);
+      why(right, s, review() ? `正确答案：<span class="ru">${s.opts[s.answer]}</span>` : null);
+      return;
+    }
+    if (s.qt === "summary") {
+      right.append(h("div", "box", s.intro));
+      const sel = Array.isArray(v) ? v : [];
+      const slots = h("div", "slots");
+      for (let i = 0; i < 3; i++) slots.append(sel[i] != null ? h("div", "slot", s.opts[sel[i]]) : h("div", "slot empty", ""));
+      right.append(slots);
+      right.append(optList(s.opts, sel, s.answer, (i) => {
+        const x = sel.slice(); const k = x.indexOf(i);
+        if (k >= 0) x.splice(k, 1); else if (x.length < 3) x.push(i); else return;
+        setAns(id, x); rerender();
+      }, true));
+      why(right, s, review() ? "正确答案：" + s.answer.map((i) => L[i]).join("、") : null);
+      return;
+    }
+    if (s.qt === "table") {
+      const sel = Array.isArray(v) ? v : [];
+      const t = h("table", "cls");
+      const hr = h("tr"); hr.append(h("th")); s.cats.forEach((c) => hr.append(h("th", null, c))); t.append(hr);
+      s.rows.forEach((r, ri) => {
+        const tr = h("tr"); tr.append(h("td", null, `${L[ri]}. ${r}`));
+        s.cats.forEach((c, ci) => {
+          const val = ci === s.cats.length - 1 ? -1 : ci;
+          const td = h("td", "c"), b = h("button", "cell"); b.type = "button"; b.setAttribute("aria-label", `${L[ri]} → ${c.replace(/<[^>]+>/g, "")}`);
+          if (review()) { if (s.answer[ri] === val) b.classList.add("right"); if (sel[ri] === val && s.answer[ri] !== val) b.classList.add("wrong"); else if (sel[ri] === val) b.classList.add("sel"); }
+          else { if (sel[ri] === val) b.classList.add("sel"); b.onclick = () => { const x = s.rows.map((_, i) => (sel[i] === undefined ? null : sel[i])); x[ri] = val; setAns(id, x); rerender(); }; }
+          td.append(b); tr.append(td);
+        });
+        t.append(tr);
+      });
+      right.append(t);
+      why(right, s, review() ? "正确答案：" + s.answer.map((a, i) => L[i] + " " + (a < 0 ? "都不是" : s.cats[a].replace(/<[^>]+>/g, ""))).join("；") : null);
       return;
     }
     right.append(optList(s.opts, v, s.answer, (i) => { setAns(id, i); rerender(); }));
