@@ -194,6 +194,9 @@
 
   /* ---------- 屏幕键盘 ---------- */
   const QROWS = ["qwertyuiop", "asdfghjkl'", "zxcvbnm#"];
+  /* ЙЦУКЕН 键对应的英文键盘按键（键面左上角小字） */
+  const CODE_LAT = { Backquote: "`", BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'", Comma: ",", Period: "." };
+  const LAT_OF = {}; for (const [code, r] of Object.entries(JC)) LAT_OF[r] = CODE_LAT[code] || code.slice(3).toLowerCase();
   const JROWS = ["йцукенгшщзх", "фывапролджэ", "ячсмитьъбю"];
   /* 以拉丁串 s 开头的更长打法得到的字母 */
   const longer = (s) => Object.keys(DEC).filter((l) => l.length > s.length && l.startsWith(s)).sort((a, b) => a.length - b.length || a.localeCompare(b)).map((l) => DEC[l]);
@@ -226,12 +229,13 @@
         for (const c of row) {
           const b = el("button", "key"); b.type = "button"; b.dataset.k = c;
           if (tr) { b.append(el("span", "kl", kShift && /[a-z]/.test(c) ? c.toUpperCase() : c), el("span", "km"), el("span", "ks")); b.lang = "ru"; }
-          else { b.append(el("span", "kc", kShift ? c.toUpperCase() : c)); b.lang = "ru"; }
+          else { b.append(el("span", "kq", LAT_OF[c] || ""), el("span", "kc", kShift ? c.toUpperCase() : c)); b.lang = "ru"; }
           keys.push(b); rows[ri].append(b);
         }
         if (ri === 2) { const bs = el("button", "wide fn", "⌫"); bs.type = "button"; bs.dataset.act = "back"; bs.setAttribute("aria-label", "退格"); rows[ri].append(bs); }
       });
-      yo.hidden = tr; yo.dataset.k = "ё"; yo.textContent = ""; yo.append(el("span", "kc", kShift ? "Ё" : "ё")); yo.lang = "ru";
+      yo.hidden = tr; yo.dataset.k = "ё"; yo.textContent = ""; yo.append(el("span", "kq", "`"), el("span", "kc", kShift ? "Ё" : "ё")); yo.lang = "ru";
+      ac.textContent = ""; ac.append(el("span", "kq", "="), el("span", "kc", "´"));
       rkeys();
     };
     rkeys = () => {
