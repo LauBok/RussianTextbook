@@ -285,6 +285,9 @@ details.why { font-size: 14.5px; margin: 10px 0 4px; background: var(--tint); bo
 details.why summary { font: 700 13px var(--sans); color: var(--accent); cursor: pointer; }
 details.why div { white-space: pre-line; margin-top: 4px; }
 .tr { color: var(--muted); }
+.fb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 22px; line-height: 22px; }
+.fb * { line-height: 22px; vertical-align: top; }
+.fb .st { color: var(--muted); margin-left: 8px; }
 table.mx { border-collapse: collapse; width: 100%; margin: 4px 0; font-size: 16px; table-layout: auto; }
 table.mx th { font: 700 13px var(--sans); text-align: left; color: var(--muted); border-bottom: 1.5px solid var(--ink); padding: 5px 6px; }
 table.mx th .ru { font-family: var(--ru-sans); }
@@ -468,7 +471,7 @@ function judgeText(inp, fb, list, show) {
   if (r.warn) { fb.className = "fb no"; fb.textContent = r.warn; inp.classList.remove("ok", "no"); return null; }
   inp.classList.toggle("ok", r.ok); inp.classList.toggle("no", !r.ok);
   fb.className = "fb " + (r.ok ? "ok" : "no");
-  if (r.ok) fb.append("✓");
+  if (r.ok) { fb.append("✓"); if (r.stress) fb.append(el("span", "st", "重音："), ruEl("span", null, plain(r.stress))); }
   else fb.append("正确答案：", ruEl("span", null, (show || list).map(plain).join(" / ")));
   return r.ok;
 }

@@ -505,6 +505,7 @@
         const ok = R.per[id] > 0;
         inp.classList.add(ok ? "ok" : "no");
         if (!ok) inp.after(h("span", "rt", esc(blankOf(s, n).acc.map((a) => RuGrade.plain(a)).join(" / "))));
+        else { const fx = RuGrade.stressFix(inp.value, blankOf(s, n).acc); if (fx) inp.after(h("span", "rt st", "重音：" + esc(RuGrade.plain(fx)))); }
       } else {
         inp.addEventListener("input", () => { S.ans[id] = inp.value; save(); });
         inp.addEventListener("blur", () => { if (window.RuInput) RuInput.flush(inp); S.ans[id] = inp.value; save(); });

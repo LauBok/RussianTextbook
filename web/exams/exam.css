@@ -231,3 +231,5 @@ h2.grp { font: 700 16px var(--sans); color: var(--accent); margin: 26px 0 0; }
 .realia, .passage-text { max-width: 100%; overflow-wrap: anywhere; }
 .realia table { max-width: 100%; display: block; overflow-x: auto; }
 .split > .left, .split > .right, .single { min-width: 0; }
+.rt.st { font: 13px var(--sans); color: var(--muted); }
+.rt.st { font-family: var(--ru-sans); }
