@@ -6,6 +6,7 @@ total: 150
 minutes: 120
 exercises:
 - id: e1
+  known: [тетра́ды, спаю́]
   type: choice
   task: 单项选择：选出正确答案。
   points: 1

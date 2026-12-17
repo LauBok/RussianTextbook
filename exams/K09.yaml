@@ -399,6 +399,7 @@ exercises:
     - исто́рией
     answer: матема́тикой
 - id: e3
+  known: [ночно́й]
   type: choice
   task: 阅读理解（一）：阅读下面的对话，根据内容选出正确答案。
   points: 2.5

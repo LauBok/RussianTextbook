@@ -471,6 +471,7 @@ exercises:
   - accept: [Шанха́й]
   - accept: [ей]
 - id: e8
+  known: [полива́ть]
   type: open
   task: 写作。
   points: 15

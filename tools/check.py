@@ -497,7 +497,7 @@ def check_exercise_yaml(stem, path):
             probs.append(("练习", f"{where}：缺少 task"))
         if t in WHY_REQUIRED and not ex.get("why"):
             probs.append(("练习", f"{where}：封闭题缺少解析 why"))
-        allowed = {"id", "type", "task", "why", "items", "example", "placeholder", "points", "passage", "passage_zh", "glossary"}
+        allowed = {"id", "type", "task", "why", "items", "example", "placeholder", "points", "passage", "passage_zh", "glossary", "known"}
         if "points" in ex and not (isinstance(ex["points"], (int, float)) and ex["points"] > 0):
             probs.append(("练习", f"{where}：points 应为正数（每小题分值）"))
         for k in set(ex) - allowed:
@@ -921,6 +921,8 @@ def check_exams(paths):
             for g in ex.get("glossary") or []:
                 if isinstance(g, dict) and g.get("ru"):
                     known.add(g["ru"])
+            for w in ex.get("known") or []:          # 不印出来、检查时算已学的词：猜词题考的词、故意写错的干扰形式、参考答案里的其他说法
+                known.add(str(w))
         agg, used = {}, set()
         for where, s in ru:
             for w, morpheme in tokens(drop_titles(s)):
