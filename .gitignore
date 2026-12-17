@@ -3,3 +3,4 @@ web/*.html
 !web/template.html
 __pycache__/
 site/
+web/workbook/
