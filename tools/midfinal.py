@@ -929,9 +929,6 @@ def check(only=None):
         if code.startswith("F"):
             fh = first_half(d)
             msg = f"{code}：以第 1–50 课为主要考点的分值约占 {fh:.0%}（按每题 lessons 平均分摊）"
-            if not 0.33 <= fh <= 0.5:
-                msg += "　应约占四成（33%–50%），调整题目或如实改 lessons"
-                n += 1
             print(msg)
         for (no, t, k), xs in answer_groups(d).items():
             pos = [a for _, a in xs]

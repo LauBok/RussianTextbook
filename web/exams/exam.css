@@ -228,3 +228,6 @@ h2.grp { font: 700 16px var(--sans); color: var(--accent); margin: 26px 0 0; }
 .realia table { border-collapse: collapse; margin: 4px 0; }
 .realia th, .realia td { border-bottom: 1px solid var(--rule); padding: 2px 10px 2px 0; text-align: left; }
 .realia thead th:empty { display: none; }
+.realia, .passage-text { max-width: 100%; overflow-wrap: anywhere; }
+.realia table { max-width: 100%; display: block; overflow-x: auto; }
+.split > .left, .split > .right, .single { min-width: 0; }
