@@ -6,6 +6,12 @@
     python3 tools/exam.py --check       →  查重复题干（与教材练习、练习册、其他各卷）和正确答案的选项分布
     python3 tools/exam.py --balance K03 →  重排选择题选项，使正确答案均匀落在 A B C D（改写 YAML 里的 options 行）
 
+《第一册期中期末测试》（exams/M01–M10、F01–F10，托福、GRE 式客观题）的读取、排版、查重和选项均衡在 tools/midfinal.py：
+    python3 tools/exam.py --midfinal [M03]  →  dist/第一册期中期末测试.pdf（或样稿）
+    python3 tools/exam.py --check            →  两种试卷都查（期中期末测试查连续 8 个词相同的照搬句子和各题型答案分布）
+    python3 tools/exam.py --balance M03      →  M、F 开头的卷号交给 midfinal.balance
+    python3 tools/exam.py                    →  两本 PDF 都生成
+
 每套考从第 1 课到 range 末课学过的全部内容；格式见 exercises/FORMAT.md，卷级字段 heading、range、total、minutes。
 """
 import html
@@ -229,11 +235,24 @@ def balance(code):
 
 
 if __name__ == "__main__":
+    import midfinal
     args = sys.argv[1:]
     if args[:1] == ["--balance"]:
         for c in args[1:]:
-            balance(c)
+            (midfinal.balance if re.fullmatch(r"[MF]\d\d", c) else balance)(c)
         sys.exit(0)
     if args[:1] == ["--check"]:
-        sys.exit(1 if check() else 0)
-    build(args or None)
+        n = check()
+        print()
+        n += midfinal.check()
+        sys.exit(1 if n else 0)
+    if args[:1] == ["--midfinal"]:
+        midfinal.build(args[1:] or None)
+        sys.exit(0)
+    k = [a for a in args if not re.fullmatch(r"[MF]\d\d", a)]
+    mf = [a for a in args if re.fullmatch(r"[MF]\d\d", a)]
+    if k or not args:
+        build(k or None)
+    if mf or not args:
+        if midfinal.papers(mf or None):
+            midfinal.build(mf or None)

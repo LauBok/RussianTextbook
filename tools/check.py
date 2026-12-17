@@ -952,13 +952,267 @@ def check_exams(paths):
     return total
 
 
+def check_midfinal(paths):
+    """《第一册期中期末测试》exams/M*.yaml、F*.yaml：书写（重音、ё、{.ru} 标记）、题目格式（选项个数、答案、画线、插入位置……），
+    以及只用 range 末课及以前学过的词（names、glossary 放行；题干、选项、情境另放行 docs/试卷题目用语.md 的用语词表）。"""
+    sys.path.insert(0, str(Path(__file__).parent))
+    import midfinal as mf
+    lessons = [Lesson(b, lid, p) for (b, lid), p in lesson_files()]
+    checker = Checker(lessons)
+    total = 0
+    strip = lambda t: re.sub(r"\[([^\[\]]*)\]\{[^}]*\}", r"\1", re.sub(r"(?m)^:::.*$", " ", str(t))).replace("**", " ").replace("|", " ")
+    for path in paths:
+        data = load_yaml(path.read_text(encoding="utf-8")) or {}
+        out = []
+        code = mf.paper_code(data, path)
+        end = mf.range_end(data)
+        idx = next((k for k, les in enumerate(lessons) if les.book == 1 and les.id == end), None)
+        if idx is None:
+            out.append((None, "格式", f"range 应写成 L01-L50 这样，实为 {data.get('range')!r}"))
+            idx = len(lessons) - 1
+        if code != path.stem:
+            out.append((None, "格式", f"id 应为 {path.stem}"))
+        for k in ("title", "range", "minutes", "sections"):
+            if not data.get(k):
+                out.append((None, "格式", f"缺卷级字段 {k}"))
+        known = Lexicon()
+        for lx in checker.own[:idx + 1]:
+            known.update(lx)
+        for n in data.get("names") or []:
+            known.add(str(n), proper=True)
+        def gloss_all(v):      # 整卷、各题组、各小题的 glossary 都算已学
+            if isinstance(v, dict):
+                for k, x in v.items():
+                    if k == "glossary":
+                        for gl in x or []:
+                            if isinstance(gl, dict) and gl.get("ru"):
+                                known.add(str(gl["ru"]))
+                    else:
+                        gloss_all(x)
+            elif isinstance(v, list):
+                for x in v:
+                    gloss_all(x)
+        gloss_all(data)
+        ru, zh = [], []        # ru: (位置, 文字, 是否放行题目用语)
+
+        def addzh(where, *xs):
+            for x in xs:
+                if x:
+                    zh.append((where, str(x)))
+
+        def common(where, it, need_why=True):
+            if need_why and not it.get("why"):
+                out.append((where, "格式", "缺 why（解析）"))
+            ls = it.get("lessons")
+            if not ls or not all(re.fullmatch(r"L\d\d+", str(x)) for x in ls):
+                out.append((where, "格式", "lessons 应写成 [L24, L31] 这样"))
+            elif end and any(int(str(x)[1:]) > int(end[1:]) for x in ls):
+                out.append((where, "格式", f"lessons 超出考试范围：{ls}"))
+            addzh(where, it.get("why"))
+
+        def opts(where, o, k, ans):
+            if not isinstance(o, list) or len(o) != k:
+                out.append((where, "格式", f"应有 {k} 个选项"))
+                return
+            if len({mf.plain(x) for x in o}) != len(o):
+                out.append((where, "格式", "选项有重复"))
+            if not isinstance(ans, int) or not 0 <= ans < k:
+                out.append((where, "格式", f"answer 应为 0–{k - 1} 的下标"))
+            for x in o:
+                ru.append((where, x, True))
+
+        lay = mf.layout(data)
+        keys = [s.get("key") for s in data.get("sections") or []]
+        if keys != mf.SEC_ORDER:
+            out.append((None, "格式", f"sections 应依次为 {mf.SEC_ORDER}，实为 {keys}"))
+        for sec in lay:
+            for b in sec["blocks"]:
+                it, t = b["item"], b["type"]
+                where = f"{it.get('id') or t}"
+                for gl in it.get("glossary") or []:
+                    if not (isinstance(gl, dict) and gl.get("ru") and gl.get("zh")):
+                        out.append((where, "格式", "glossary 每项要有 ru 和 zh"))
+                    else:
+                        known.add(str(gl["ru"]))
+                if t in ("passage", "forms", "cloze") and it.get("title"):
+                    ru.append((where, it["title"], False))
+                if t == "forms":
+                    common(where, it)
+                    bl = mf.form_blanks(it.get("text", ""))
+                    if len(bl) < 5:
+                        out.append((where, "格式", "词形变化短文至少 5 个空 {应填形式|原形}"))
+                    for a, base in bl:
+                        ru.append((where, a.replace("/", " "), False))
+                        ru.append((where, base, False))
+                        if mf.plain(a).replace("\u0301", "").lower() == mf.plain(base).replace("\u0301", "").lower():
+                            out.append((where, "内容", f"空 {a} 与原形相同，不用变形"))
+                    ru.append((where, strip(mf.FORM.sub(" ", it.get("text", ""))), False))
+                    addzh(where, it.get("passage_zh"))
+                    if not it.get("passage_zh"):
+                        out.append((where, "格式", "缺 passage_zh"))
+                elif t == "cloze":
+                    common(where, it)
+                    slots = mf.cloze_slots(it.get("text", ""))
+                    if slots != list(range(1, len(slots) + 1)):
+                        out.append((where, "格式", "完形的空应依次写 {{1}} {{2}} ……"))
+                    bls, ans = it.get("blanks") or [], it.get("answer") or []
+                    if len(bls) != len(slots) or len(ans) != len(slots):
+                        out.append((where, "格式", f"{len(slots)} 个空，blanks {len(bls)} 组、answer {len(ans)} 个"))
+                    for i, (o, a) in enumerate(zip(bls, ans), 1):
+                        opts(f"{where} 第 {i} 空", o, 4, a)
+                    ru.append((where, strip(mf.CLOZE.sub(" ", it.get("text", ""))), False))
+                    addzh(where, it.get("passage_zh"))
+                    if not it.get("passage_zh"):
+                        out.append((where, "格式", "缺 passage_zh"))
+                elif t in ("passage", "daily"):
+                    text = it.get("text", "") if t == "passage" else it.get("realia", "")
+                    if t == "daily":
+                        if ".realia" not in str(text):
+                            out.append((where, "格式", "realia 应写成 ::: {.realia kind=\"note\"} 块"))
+                        addzh(where, it.get("realia_zh"))
+                        if not it.get("realia_zh"):
+                            out.append((where, "格式", "缺 realia_zh"))
+                    else:
+                        if not it.get("passage_zh"):
+                            out.append((where, "格式", "缺 passage_zh"))
+                        addzh(where, it.get("passage_zh"))
+                    ru.append((where, strip(mf.INSERT.sub(" ", str(text))), False))
+                    pars = mf.paragraphs(mf.unru(text))
+                    ins = mf.INSERT.findall(str(text))
+                    has_ins = any(q.get("qtype") == "insert" for _, q in b["qs"])
+                    if has_ins and sorted(ins) != list("ABCD"):
+                        out.append((where, "格式", "有插入题时文中要有 [■A] [■B] [■C] [■D] 各一个"))
+                    if ins and not has_ins:
+                        out.append((where, "格式", "文中有 ■ 标记但没有插入题"))
+                    for n, q in b["qs"]:
+                        qw = f"{where} 第 {n} 题"
+                        qt = q.get("qtype", "fact") if t == "passage" else "daily"
+                        common(qw, {**q, "lessons": q.get("lessons") or it.get("lessons")})
+                        if t == "passage" and qt not in mf.QTYPES:
+                            out.append((qw, "格式", f"qtype 应为 {sorted(mf.QTYPES)} 之一"))
+                        if qt == "insert":
+                            if q.get("answer") not in list("ABCD"):
+                                out.append((qw, "格式", "插入题 answer 写字母 A–D"))
+                            if not q.get("sentence"):
+                                out.append((qw, "格式", "插入题缺 sentence"))
+                            ru.append((qw, q.get("sentence", ""), False))
+                            continue
+                        ru.append((qw, q.get("stem", ""), True))
+                        opts(qw, q.get("options"), 4, q.get("answer"))
+                        if qt in ("vocab", "reference"):
+                            hl, pn = q.get("highlight"), q.get("paragraph")
+                            if not hl or not isinstance(pn, int) or not 1 <= pn <= len(pars) or not mf.find_highlight(pars[pn - 1].replace("\n", " "), hl):
+                                out.append((qw, "格式", f"{qt} 题要写 highlight 和 paragraph，且 highlight 在该段里原样出现"))
+                else:
+                    n = b["n"]
+                    qw = f"{where} 第 {n} 题"
+                    common(qw, it)
+                    if t == "choice":
+                        if not mf.BLANK.search(str(it.get("stem", ""))):
+                            out.append((qw, "格式", "题干里要有空位 ___"))
+                        ru.append((qw, mf.BLANK.sub(" ", str(it.get("stem", ""))), True))
+                        opts(qw, it.get("options"), 4, it.get("answer"))
+                    elif t == "completion":
+                        marks = mf.BLANK_MARK.findall(str(it.get("text", "")))
+                        bls, ans = it.get("blanks") or [], it.get("answer") or []
+                        if marks != mf.ROMAN[:len(marks)] or not marks or len(bls) != len(marks) or len(ans) != len(marks):
+                            out.append((qw, "格式", "文本填空：空位 (i) (ii) (iii) 依次写，blanks、answer 个数与空数相同"))
+                        for i, (o, a) in enumerate(zip(bls, ans)):
+                            opts(f"{qw} ({mf.ROMAN[i]})", o, (len(o) if len(bls) == 1 and len(o) in (4, 5) else 3) if isinstance(o, list) else 3, a)
+                        ru.append((qw, mf.BLANK_MARK.sub(" ", str(it.get("text", ""))), False))
+                    elif t == "equivalence":
+                        if not mf.BLANK.search(str(it.get("text", ""))):
+                            out.append((qw, "格式", "句子里要有空位 ___"))
+                        o, a = it.get("options") or [], it.get("answer") or []
+                        if len(o) != 6 or not isinstance(a, list) or len(set(a)) != 2 or not all(isinstance(x, int) and 0 <= x < 6 for x in a):
+                            out.append((qw, "格式", "句子等价：6 个选项，answer 是 2 个下标"))
+                        for x in o:
+                            ru.append((qw, x, True))
+                        ru.append((qw, mf.BLANK.sub(" ", str(it.get("text", ""))), False))
+                    elif t == "errors":
+                        text = mf.unru(it.get("text", ""))
+                        segs = mf.ERR.findall(text)
+                        a = it.get("answer")
+                        if len(segs) != 4:
+                            out.append((qw, "格式", f"改错题要有 4 处 [[画线]]，实有 {len(segs)} 处"))
+                        if not isinstance(a, int) or not 0 <= a < 4:
+                            out.append((qw, "格式", "answer 应为 0–3"))
+                        elif len(segs) == 4:
+                            if not it.get("fix"):
+                                out.append((qw, "格式", "缺 fix（改正后的形式）"))
+                            k = iter(range(4))
+                            fixed = mf.ERR.sub(lambda m: str(it.get("fix", "")) if next(k) == a else m.group(1), text)
+                            ru.append((qw, fixed, False))
+                            ru.append((qw, segs[a], False))
+                    elif t == "build":
+                        tiles, a = it.get("tiles") or [], it.get("answer") or []
+                        if not 4 <= len(tiles) <= 8 or sorted(a) != list(range(len(tiles))):
+                            out.append((qw, "格式", "语序：4–8 个词块，answer 是词块下标的一个排列"))
+                        for acc in it.get("accept") or []:
+                            if sorted(acc) != list(range(len(tiles))):
+                                out.append((qw, "格式", "accept 里每一项都要是完整的排列"))
+                        if a == list(range(len(tiles))):
+                            out.append((qw, "格式", "词块没有打乱"))
+                        ru.append((qw, it.get("context", ""), True))
+                        for x in tiles:
+                            ru.append((qw, x, False))
+                        addzh(qw, it.get("zh"))
+                        if not it.get("zh"):
+                            out.append((qw, "格式", "缺 zh（整句意思）"))
+        terms = Lexicon()
+        terms.update(known)
+        for w in mf.term_words():
+            terms.add(w)
+        agg, used = {}, set()
+        for where, s, allow in ru:
+            s = strip(mf.unru(s))
+            if re.search(r"[\u4e00-\u9fff]", s):
+                out.append((where, "语言", f"题干、选项、文章里不用汉语：{s[:30]}"))
+            for w, morpheme in tokens(drop_titles(s)):
+                for cat, msg in check_word(w, morpheme, True):
+                    out.append((where, cat, msg))
+                if morpheme:
+                    continue
+                y = yo_problem(w, checker.everything)
+                if y:
+                    out.append((where, "ё", f"{w}：应写作 {y}"))
+                checker.check_vocab_use(w, where, idx, terms if allow else known, agg, used)
+        for where, s in zh:
+            segs, rest = ru_segments(s)
+            if CYR.search(rest):
+                out.append((where, "标记", f"俄语没有放在 {{.ru}} 里：{'、'.join(sorted(set(WORD.findall(nfc(rest)))))}"))
+            if "\"" in re.sub(r"\{[^}]*\}", "", s):
+                out.append((where, "标点", "中文里用了半角引号"))
+            for seg in segs:
+                for w, morpheme in tokens(seg):
+                    for cat, msg in check_word(w, morpheme, True):
+                        out.append((where, cat, msg))
+        for w, later, places in agg.values():
+            out.append((None, "提前使用" if later else "漏列",
+                        f"{w}：" + (f"到 {later} 才列为新词" if later else "没有列入任何一课的词表") + f"（{'、'.join(places[:6])}{'……' if len(places) > 6 else ''}）"))
+        print(f"== {path.name}（范围 {data.get('range')}，{len(out)} 个问题）")
+        for where, cat, msg in out:
+            print(f"  {where + '：' if where else ''}[{cat}] {msg}")
+        print()
+        total += len(out)
+    print(f"共 {total} 个问题")
+    return total
+
+
 def main(argv):
     if argv and all(a.rstrip("/").startswith("exams") for a in argv):
         paths = []
         for a in argv:
             p = ROOT / a
-            paths += sorted(p.glob("K*.yaml")) if p.is_dir() else [p]
-        return check_exams(paths)
+            paths += sorted(p.glob("*.yaml")) if p.is_dir() else [p]
+        mf = [p for p in paths if re.fullmatch(r"[MF]\d\d", p.stem)]
+        k = [p for p in paths if p not in mf]
+        n = check_exams(k) if k else 0
+        if mf:
+            if k:
+                print()
+            n += check_midfinal(mf)
+        return n
     if argv and all(a.rstrip("/").startswith("grammar") for a in argv):
         paths = []
         for a in argv:
