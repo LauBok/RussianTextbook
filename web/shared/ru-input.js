@@ -11,6 +11,8 @@
    屏幕键盘（手机、电脑都能用，点按输入，打开时输入框设 inputmode=none，手机不弹系统键盘）：
    音译方式下是拉丁字母键盘，每个键下大字是按这个键现在得到的字母，小字是以这个键开头的更长打法得到的字母；
    打了一个字母以后，只有还能接着按的键可按，其余变灰；其他方式下是 ЙЦУКЕН 键盘。
+   重音：屏幕键盘上的 ´ 键、实体键盘的 = 键（三种方式都能用，包括系统俄语输入法）给光标前的元音加重音符 U+0301；
+   前面不是元音或已经有重音时不起作用。= 不在音译表里，不影响音译。
    RuInput.translitCheck() 自检：枚举全部打法（长度 ≤ 3 的全部字母串）逐一编码再解码，并用 Sardinas–Patterson 算法证明编码唯一可译。
 
    接口（全局对象 RuInput）：
@@ -149,9 +151,20 @@
   }
   const isRu = (t) => t && t.matches && t.matches("input[data-ru]");
 
+  /* 重音：给光标前的元音加 U+0301；前面不是元音（ё 本身表示重音）或已经有重音时不起作用 */
+  const VOW = /[аеиоуыэюяАЕИОУЫЭЮЯ]/;
+  function accent(t) {
+    imReset();
+    const a = t.selectionStart;
+    if (a !== t.selectionEnd || a === 0 || !VOW.test(t.value[a - 1])) return false;
+    t.setRangeText("\u0301", a, a, "end");
+    emit(t);
+    return true;
+  }
   doc.addEventListener("keydown", (e) => {
     const t = e.target;
     if (!isRu(t) || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === "Equal" && !e.shiftKey) { e.preventDefault(); accent(t); rkeys(); return; }   /* 三种方式（含系统输入法）都用 = 键打重音 */
     if (mode === "translit") {
       const c = latOf(e);
       if (c) { e.preventDefault(); feed(t, c, e.shiftKey && /[a-z]/.test(c)); rkeys(); return; }
@@ -198,8 +211,9 @@
     k.append(...rows, bottom);
     const sp = el("button", "space", "空格"); sp.type = "button"; sp.dataset.act = "space";
     const yo = el("button", "key"); yo.type = "button";
+    const ac = el("button", "key acc"); ac.type = "button"; ac.dataset.act = "accent"; ac.append(el("span", "kc", "´")); ac.setAttribute("aria-label", "重音");
     const close = el("button", "wide fn", "收起"); close.type = "button"; close.dataset.act = "close";
-    bottom.append(yo, sp, close);
+    bottom.append(yo, ac, sp, close);
     let keys = [];
     relabel = () => {
       const tr = mode === "translit";
@@ -253,9 +267,10 @@
           imReset(); emit(t);
         }
       } else if (act === "space") put(t, " ");
+      else if (act === "accent") accent(t);
       else if (mode === "translit") feed(t, b.dataset.k, kShift && /[a-z]/.test(b.dataset.k));
       else put(t, kShift ? b.dataset.k.toUpperCase() : b.dataset.k);
-      if (kShift && act !== "back" && act !== "space") { kShift = false; relabel(); }
+      if (kShift && act !== "back" && act !== "space" && act !== "accent") { kShift = false; relabel(); }
       rkeys();
     });
     doc.body.append(k);
