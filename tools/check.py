@@ -349,14 +349,26 @@ class Lexicon:
         if self._hit(self.forms, k):
             return True
         # 专有名词表里的词（如 Пеки́нский университе́т 里的 пеки́нский）不算学过的普通词
-        return (w[:1].isupper() or k in self.proper_lower) and self._hit(self.proper, k)
+        if not (w[:1].isupper() or k in self.proper_lower):
+            return False
+        if self._hit(self.proper, k):
+            return True
+        # 人名、地名的变格形式（Каза́ни、Яросла́вля、Ро́мы）：去掉词尾元音或 ь 后的词干相同即可（不依赖 pymorphy3）
+        return any(len(p) >= 3 and k != p and k.startswith(p.rstrip("аяоеьйиы")) and len(k) - len(p.rstrip("аяоеьйиы")) <= 3
+                   for p in self.proper)
+
+
+STRICT = False      # 试卷检查时设为 True（见 need_morph）
 
 
 @lru_cache(maxsize=None)
 def analyses(k):
     """(原形, 词形集合) 列表，都已 norm。"""
     out = []
-    for p in MORPH.parse(k):
+    ps = MORPH.parse(k)
+    if STRICT:   # 试卷检查：极不可能的分析（дело 作 деть 的过去时）不算，免得借同形词把生词放过
+        ps = [x for x in ps if x.score >= 0.02] or ps[:1]
+    for p in ps:
         try:
             lex = frozenset(norm(f.word) for f in p.lexeme)
         except Exception:
@@ -954,6 +966,15 @@ def check_exams(paths):
     return total
 
 
+def need_morph():
+    """试卷检查离不开词形还原：没装 pymorphy3 时会把所有变化形式都报成生词，结果没有意义，直接退出。"""
+    global STRICT
+    STRICT = True
+    if MORPH is None:
+        sys.exit("没有安装 pymorphy3（及 pymorphy3-dicts-ru），无法把变化形式还原成原形，试卷检查结果没有意义。\n"
+                 "请先运行：pip install pymorphy3 pymorphy3-dicts-ru")
+
+
 def check_midfinal(paths):
     """《第一册期中期末测试》exams/M*.yaml、F*.yaml：书写（重音、ё、{.ru} 标记）、题目格式（选项个数、答案、画线、插入位置……），
     以及只用 range 末课及以前学过的词（names、glossary 放行；题干、选项、情境另放行 docs/试卷题目用语.md 的用语词表）。"""
@@ -1247,6 +1268,7 @@ def check_midfinal(paths):
 
 def main(argv):
     if argv and all(a.rstrip("/").startswith("exams") for a in argv):
+        need_morph()
         paths = []
         for a in argv:
             p = ROOT / a
