@@ -4,3 +4,4 @@ web/*.html
 __pycache__/
 site/
 web/workbook/
+web/exams/*.html
