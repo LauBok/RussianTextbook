@@ -67,6 +67,7 @@
   if (!E) { if (IDX) renderIndex(); return; }
 
   const KEY = "rexam-" + E.id;
+  if (E.base) { lsDel(KEY + "-state"); lsDel(KEY + "-result"); }   /* 错题本每次从头做 */
   const app = $("#app");
   let S = lsGet(KEY + "-state") || fresh();
   let R = lsGet(KEY + "-result");
@@ -254,6 +255,11 @@
   function submit() {
     stopTimer();
     R = grade(); S.submitted = true;
+    /* 错题本：答错（没拿满分）的题记进去，答对就去掉；键 rexam-wrong = { 卷号: [题的 id] } */
+    const base = E.base || E.id, W = lsGet("rexam-wrong") || {}, set = new Set(W[base] || []);
+    E.units.forEach((u) => { if (R.per[u.id] < u.pts) set.add(u.id); else set.delete(u.id); });
+    if (set.size) W[base] = [...set]; else delete W[base];
+    lsSet("rexam-wrong", W);
     lsSet(KEY + "-result", { got: R.got, max: R.max, pct: R.pct, date: R.date, secs: R.secs });
     save(); go("result");
   }
@@ -669,9 +675,12 @@
         let status = "未做";
         if (r) status = `成绩 <b>${r.got} / ${r.max}</b>（${r.pct}%）<br><span class="muted">${esc(r.date)}</span>`;
         else if (st && st.started) status = "作答中";
+        const wn = ((lsGet("rexam-wrong") || {})[x.id] || []).length;
+        if (wn) status += `<br><span class="wl">错题本 ${wn} 题</span>`;
         a.innerHTML = `<div class="nm">${esc(x.title)}</div>` +
           `<div class="meta">${x.count} 题　${x.points} 分　${x.minutes} 分钟</div><div class="st">${status}</div>`;
         cards.append(a);
+        if (wn) { const wl = a.querySelector(".wl"); wl.onclick = (e) => { e.preventDefault(); location.href = link(x.id + "~wrong"); }; }
       });
       w.append(cards);
     });

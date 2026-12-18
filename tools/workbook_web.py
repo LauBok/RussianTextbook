@@ -223,7 +223,7 @@ def units(g):
 CSS = r"""
 :root { --acc-t: color-mix(in srgb, var(--ink) 7%, transparent); --good-t: color-mix(in srgb, var(--good) 9%, transparent); --bad-t: color-mix(in srgb, var(--bad) 9%, transparent); }
 html { overflow-x: hidden; }
-.page { max-width: 760px; margin: 0 auto; padding: 0 16px 96px; overflow-wrap: anywhere; }
+.page { max-width: 1120px; margin: 0 auto; padding: 0 16px 96px; overflow-wrap: break-word; }
 .running { font: 13px var(--sans); color: var(--muted); padding-top: 22px; }
 .running a { text-decoration: none; }
 .wb-no { margin-top: 12px; font: 700 15px var(--sans); color: var(--accent); }
@@ -294,6 +294,8 @@ table.mx th .ru { font-family: var(--ru-sans); }
 table.mx td { border-bottom: 1px solid var(--rule); padding: 6px 6px 0; vertical-align: baseline; }   /* 题干与答案文字同一基线 */
 table.mx td.n { width: 2.2em; color: var(--muted); font: 14px var(--serif); }
 table.mx td.g { font-size: 17px; }
+table.mx td.g > span:first-child { white-space: nowrap; }
+table.mx td.g .note { min-width: 5em; }
 table.mx td.g .note { display: block; margin: 0; }
 table.mx td.a .cell { display: flex; align-items: baseline; }
 table.mx td.a input.ans { flex: 1 1 auto; width: 100%; }
@@ -330,6 +332,9 @@ nav.pn a { text-decoration: none; }
 .toc .pg .bar2 i { display: block; height: 100%; background: var(--good); }
 .toc .pg.full { color: var(--good); }
 .sum { font: 14px var(--sans); color: var(--muted); margin-top: 14px; }
+.wlink { display: inline-block; margin-top: 12px; font: 700 14px var(--sans); color: var(--accent); text-decoration: none; border: 1px solid var(--accent); border-radius: 3px; padding: 4px 12px; }
+.wlink[hidden] { display: none; }
+.task .from { font: 400 13px var(--sans); color: var(--muted); }
 """
 
 
@@ -438,6 +443,7 @@ function dragify(node, target, drop) {
 PAGE_JS = r"""
 /* ---------- 作答记录：localStorage，键 rwb1:<页面名>，{ v: 作答, ok: 判分结果, total, done, right } ---------- */
 const KEY = "rwb1:" + D.file;
+const WKEY = "rwb1:__wrong";
 const S = lsGet(KEY, null) || {};
 S.v = S.v || {}; S.ok = S.ok || {};
 const save = () => { S.total = D.total; S.done = Object.keys(S.ok).length; S.right = Object.values(S.ok).filter(Boolean).length; lsSet(KEY, S); };
@@ -510,7 +516,9 @@ D.groups.forEach((g, gi) => {
   if (g.type === "matrix" && g.shared_hint && g.cols.length - g.given.length > 1) task = task.replace(/。$/, "") + "（" + g.shared_hint + "）。";
   const tp = el("p", "task"); tp.append(el("span", "tn", zhNum(gi + 1) + "、"), zhRich("span", null, task));
   sec.append(tp);
-  const units = [];   /* { id, check() → true / false / null（未作答） } */
+  const units = [];   /* { id, key, check() → true / false / null（未作答） }；key 是错题本里的题（矩阵按行，其余按小题） */
+  const keyOf = (it, i) => it && it.src ? it.src.f + "|" + it.src.g + "|" + it.src.i : D.file + "|" + g.id + "|" + i;
+  if (g.from) { const fr = el("span", "from", g.from); tp.prepend(fr); }
   const body = el("div"); sec.append(body);
 
   if (g.type === "matrix") {
@@ -544,7 +552,7 @@ D.groups.forEach((g, gi) => {
         if (opts) {
           const sp = segPick(id, opts, () => { delete cellsOk[j]; tr.classList.remove("ok", "no"); });
           td.append(sp.node); tr.append(td);
-          units.push({ id, check: () => { const ok = sp.judge(r.cells[j]); if (ok === null) delete cellsOk[j]; else cellsOk[j] = ok; mark(); return ok; } });
+          units.push({ id, key: keyOf(r, i), check: () => { const ok = sp.judge(r.cells[j]); if (ok === null) delete cellsOk[j]; else cellsOk[j] = ok; mark(); return ok; } });
           return;
         }
         const cell = el("div", "cell");
@@ -555,7 +563,7 @@ D.groups.forEach((g, gi) => {
         /* 题面印了前置词：只写名词也对，连前置词写也对 */
         const full = r.cells[j], list = [full];
         if (r.prep) list.push(plain(full).replace(/^\S+\s+/, ""));
-        units.push({ id, check: () => {
+        units.push({ id, key: keyOf(r, i), check: () => {
           const ok = judgeText(inp, fb, list, [r.prep ? plain(full).replace(/^\S+\s+/, "") : full]);
           if (ok === null) delete cellsOk[j]; else cellsOk[j] = ok;
           mark();
@@ -613,7 +621,7 @@ D.groups.forEach((g, gi) => {
       z.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === z) { e.preventDefault(); go(); } });
     });
     g.items.forEach((it, i) => place(i, g.bins.includes(S.v[g.id + "-" + i]) ? S.v[g.id + "-" + i] : ""));
-    g.items.forEach((it, i) => units.push({ id: g.id + "-" + i, check: () => {
+    g.items.forEach((it, i) => units.push({ id: g.id + "-" + i, key: keyOf(it, i), check: () => {
       const c = chips[i], b = where[i];
       if (!b) { c.classList.remove("right", "wrong"); c.lastChild.textContent = ""; return null; }
       const ok = b === it.answer;
@@ -635,7 +643,7 @@ D.groups.forEach((g, gi) => {
       const sp = segPick(id, g.bins, () => card.classList.remove("ok", "no"));
       sp.node.setAttribute("aria-label", "第 " + (i + 1) + " 题");
       card.append(line, sp.node); body.append(card);
-      units.push({ id, check: () => {
+      units.push({ id, key: keyOf(it, i), check: () => {
         const ok = sp.judge(it.answer);
         if (ok !== null) { card.classList.toggle("ok", ok); card.classList.toggle("no", !ok); }
         return ok;
@@ -662,7 +670,7 @@ D.groups.forEach((g, gi) => {
       if (bits.length) stem.append(zhRich("span", "note", "（" + bits.join("，") + "）"));
       const fb = el("div", "fb");
       card.append(stem, fb); body.append(card);
-      units.push({ id, check: () => {
+      units.push({ id, key: keyOf(it, i), check: () => {
         const ok = judgeText(inp, fb, it.accept, it.accept.slice(0, 1));
         if (ok !== null) { card.classList.toggle("ok", ok); card.classList.toggle("no", !ok); }
         return ok;
@@ -687,6 +695,14 @@ D.groups.forEach((g, gi) => {
         S.ok[u.id] = ok; n++; if (ok) r++;
       });
       res.textContent = "本组答对 " + r + " / " + units.length + (empty ? "（" + empty + " 题未答）" : "");
+      /* 错题本：答错的题记进去；一道题（矩阵的一行）全部答对就从错题本里去掉 */
+      const W = lsGet(WKEY, {}), per = {};
+      units.forEach((u) => { (per[u.key] = per[u.key] || []).push(u.id in S.ok ? S.ok[u.id] : null); });
+      for (const [k, vs] of Object.entries(per)) {
+        if (vs.some((x) => x === false)) W[k] = { t: Date.now() };
+        else if (vs.every((x) => x === true)) delete W[k];
+      }
+      lsSet(WKEY, W);
       if (n) showWhy();
       save(); updateScore();
     };
@@ -715,16 +731,52 @@ document.querySelectorAll(".pg").forEach((p) => {
   if (done === t) p.classList.add("full");
 });
 if (DD) $("sum").textContent = "已做 " + DD + " / " + TT + " 题，答对 " + RR + " 题。";
+const WN = Object.keys(lsGet("rwb1:__wrong", {})).length, wl = $("wlink");
+if (wl) { if (WN) { wl.hidden = false; wl.querySelector("b").textContent = String(WN); } }
 """
 
 
 ROUTER_JS = r"""
 /* 单文件版的页内导航：#<页面名> 是某一节，空 hash 是目录；浏览器的后退键可用 */
 const appEl = document.getElementById("app");
+/* 错题本（#wrong）：从各节数据里挑出记在错题本里的题，组成一节来练；矩阵整行练，其余按小题 */
+function wrongData() {
+  const W = lsGet("rwb1:__wrong", {}), by = {};
+  for (const k of Object.keys(W)) {
+    const [f, gid, i] = k.split("|");
+    if (!APP.secs[f]) continue;
+    (by[f + "|" + gid] = by[f + "|" + gid] || { f, gid, idx: [] }).idx.push(Number(i));
+  }
+  const groups = [];
+  let total = 0;
+  for (const sec of APP.order) for (const g of APP.secs[sec].data.groups) {
+    const e = by[sec + "|" + g.id];
+    if (!e) continue;
+    const idx = e.idx.sort((a, b) => a - b), c = JSON.parse(JSON.stringify(g));
+    c.id = g.id + "~w"; c.from = APP.secs[sec].title.split("　")[0] + "　";
+    const pick = (xs) => idx.filter((i) => xs[i]).map((i) => Object.assign(xs[i], { src: { f: sec, g: g.id, i } }));
+    if (g.type === "matrix") { c.rows = pick(c.rows); total += c.rows.length * (c.cols.length - c.given.length); }
+    else { c.items = pick(c.items); total += c.items.length; }
+    groups.push(c);
+  }
+  return { file: "__wrong", total, groups };
+}
 function route() {
   const h = decodeURIComponent(location.hash.replace(/^#/, ""));
   const sec = APP.secs[h];
   if (window.RuInput) RuInput.keyboard(false);
+  if (h === "wrong") {
+    const D = wrongData();
+    lsDel("rwb1:__wrong-page");
+    appEl.innerHTML = APP.wrong;
+    document.title = "错题本 · " + APP.title;
+    if (D.groups.length) { renderSection(Object.assign(D, { file: "__wrong-page" })); }
+    else { document.getElementById("groups").append(el("p", "lead", "错题本是空的。")); document.querySelector(".bar").hidden = true; document.querySelector(".gact.end").hidden = true; }
+    const r = document.getElementById("reset");
+    if (r) { r.textContent = "清空错题本"; r.onclick = () => { if (!confirm("清空错题本？")) return; lsDel("rwb1:__wrong"); route(); }; }
+    window.scrollTo(0, 0);
+    return;
+  }
   appEl.innerHTML = sec ? sec.body : APP.index;
   document.title = sec ? sec.title : APP.title;
   if (sec) renderSection(sec.data); else renderIndex();
@@ -810,6 +862,16 @@ def build(bk, src, out, custom):
                 '<div class="gact end"><button class="btn ghost" id="reset" type="button">重做本节</button></div>'
                 f'<nav class="pn">{prev}<a href="{home}">目录</a>{nxt}</nav></div>')
 
+    wrong_link = ""
+
+    def wrong_body(home):
+        return (f'<div class="page"><div class="running"><a href="{home}">俄语教程 {book_title}</a></div>'
+                '<h1>错题本</h1>'
+                '<div class="bar"><span id="score"></span><span class="sp"></span><span id="im-slot" style="display:contents"></span></div>'
+                '<main id="groups"></main>'
+                '<div class="gact end"><button class="btn ghost" id="reset" type="button">清空错题本</button></div>'
+                f'<nav class="pn"><span></span><a href="{home}">目录</a><span></span></nav></div>')
+
     def index_body(link):
         items, unit = [], None
         for sec in secs:
@@ -824,7 +886,7 @@ def build(bk, src, out, custom):
         items.append("</ul>")
         return (f'<div class="page"><div class="running">俄语教程</div><h1>{book_title}</h1>'
                 f'<p class="lead">{len(secs)} 节 · {total} 题</p>'
-                f'<div class="sum" id="sum"></div><nav class="toc">{"".join(items)}</nav></div>')
+                f'<div class="sum" id="sum"></div>{wrong_link}<nav class="toc">{"".join(items)}</nav></div>')
 
     total = sum(sec["total"] for sec in secs)
     page_link = lambda f: f"{f}.html" if f else index_file
@@ -838,7 +900,8 @@ def build(bk, src, out, custom):
     if custom:
         return
     hash_link = lambda f: f"#{f}" if f else "#"
-    app = {"title": book_title, "index": index_body(hash_link),
+    wrong_link = '<a class="wlink" id="wlink" href="#wrong" hidden>错题本 · <b></b> 题</a>'
+    app = {"title": book_title, "index": index_body(hash_link), "wrong": wrong_body("#"), "order": [sec["file"] for sec in secs],
            "secs": {sec["file"]: {"title": f"练习 {sec['no']}　{workbook.plain(sec['topic'])}", "body": sec_body(k, hash_link),
                                   "data": {"file": sec["file"], "total": sec["total"], "groups": sec["groups"]}}
                     for k, sec in enumerate(secs)}}
