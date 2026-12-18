@@ -405,15 +405,16 @@ ROUTER = """
   const id = decodeURIComponent(location.hash.replace(/^#/, ""));
   window.EXAM = EXAMS[id] || null;
   /* #M01~wrong：只做这一套错题本里的题（不计时限），交卷后答对的移出错题本 */
-  const m = /^(.+)~wrong$/.exec(id);
+  const m = /^(.+)~wrong(all)?$/.exec(id);
   if (m && EXAMS[m[1]]) {
     const E = EXAMS[m[1]];
     let W = {}; try { W = JSON.parse(localStorage.getItem("rexam-wrong") || "{}"); } catch (e) {}
-    const ids = new Set(W[m[1]] || []);
+    const M = W[m[1]] && !Array.isArray(W[m[1]]) ? W[m[1]] : {}, now = Date.now();
+    const ids = new Set(Object.keys(M).filter((k) => m[2] || ((M[k].lv || 0) < 4 && (M[k].due || 0) <= now)));
     const keep = E.screens.map((_, i) => i).filter((i) => E.units.some((u) => u.scr === i && ids.has(u.id)));
     const map = {}; keep.forEach((i, k) => { map[i] = k; });
     window.EXAM = Object.assign({}, E, {
-      id: id, base: m[1], title: E.title + " · 错题本",
+      id: id, base: m[1], title: E.title + (m[2] ? " · 错题本" : " · 今天复习"),
       screens: keep.map((i) => E.screens[i]),
       units: E.units.filter((u) => u.scr in map).map((u) => Object.assign({}, u, { scr: map[u.scr] })),
     });

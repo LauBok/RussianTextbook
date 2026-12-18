@@ -255,10 +255,16 @@
   function submit() {
     stopTimer();
     R = grade(); S.submitted = true;
-    /* 错题本：答错（没拿满分）的题记进去，答对就去掉；键 rexam-wrong = { 卷号: [题的 id] } */
-    const base = E.base || E.id, W = lsGet("rexam-wrong") || {}, set = new Set(W[base] || []);
-    E.units.forEach((u) => { if (R.per[u.id] < u.pts) set.add(u.id); else set.delete(u.id); });
-    if (set.size) W[base] = [...set]; else delete W[base];
+    /* 错题本（分级复习）：键 rexam-wrong = { 卷号: { 题的 id: { lv, due, n } } }。答错（没拿满分）回到第 0 级、马上复习；
+       在错题本里答对升一级，下次复习隔 1、3、7、14 天；到第 4 级算“已掌握”，不自动移出 */
+    const base = E.base || E.id, W = lsGet("rexam-wrong") || {}, now = Date.now(), DAY = 864e5, GAP = [1, 3, 7, 14];
+    const M = W[base] && !Array.isArray(W[base]) ? W[base] : {};
+    E.units.forEach((u) => {
+      const w = M[u.id];
+      if (R.per[u.id] < u.pts) M[u.id] = { lv: 0, due: now, n: ((w && w.n) || 0) + 1 };
+      else if (E.base && w) { const lv = Math.min((w.lv || 0) + 1, 4); M[u.id] = Object.assign(w, { lv, due: now + GAP[lv - 1] * DAY }); }
+    });
+    if (Object.keys(M).length) W[base] = M; else delete W[base];
     lsSet("rexam-wrong", W);
     lsSet(KEY + "-result", { got: R.got, max: R.max, pct: R.pct, date: R.date, secs: R.secs });
     save(); go("result");
@@ -675,12 +681,13 @@
         let status = "未做";
         if (r) status = `成绩 <b>${r.got} / ${r.max}</b>（${r.pct}%）<br><span class="muted">${esc(r.date)}</span>`;
         else if (st && st.started) status = "作答中";
-        const wn = ((lsGet("rexam-wrong") || {})[x.id] || []).length;
-        if (wn) status += `<br><span class="wl">错题本 ${wn} 题</span>`;
+        const WM = (lsGet("rexam-wrong") || {})[x.id], ws = WM && !Array.isArray(WM) ? Object.values(WM) : [];
+        const wn = ws.length, wd = ws.filter((w) => (w.lv || 0) < 4 && (w.due || 0) <= Date.now()).length;
+        if (wn) status += `<br><span class="wl" data-h="~wrong">今天复习 ${wd} 题</span> <span class="wl" data-h="~wrongall">错题本全部 ${wn} 题</span>`;
         a.innerHTML = `<div class="nm">${esc(x.title)}</div>` +
           `<div class="meta">${x.count} 题　${x.points} 分　${x.minutes} 分钟</div><div class="st">${status}</div>`;
         cards.append(a);
-        if (wn) { const wl = a.querySelector(".wl"); wl.onclick = (e) => { e.preventDefault(); location.href = link(x.id + "~wrong"); }; }
+        a.querySelectorAll(".wl").forEach((wl) => { wl.onclick = (e) => { e.preventDefault(); location.href = link(x.id + wl.dataset.h); }; });
       });
       w.append(cards);
     });

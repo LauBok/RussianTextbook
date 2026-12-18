@@ -335,6 +335,10 @@ nav.pn a { text-decoration: none; }
 .wlink { display: inline-block; margin-top: 12px; font: 700 14px var(--sans); color: var(--accent); text-decoration: none; border: 1px solid var(--accent); border-radius: 3px; padding: 4px 12px; }
 .wlink[hidden] { display: none; }
 .task .from { font: 400 13px var(--sans); color: var(--muted); }
+.wtabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; font: 14px var(--sans); }
+.wtabs a { text-decoration: none; color: var(--muted); border: 1px solid var(--rule); border-radius: 3px; padding: 3px 12px; }
+.wtabs a.on { color: var(--paper); background: var(--ink); border-color: var(--ink); }
+.wlv { font: 13px var(--sans); color: var(--muted); }
 """
 
 
@@ -695,12 +699,14 @@ D.groups.forEach((g, gi) => {
         S.ok[u.id] = ok; n++; if (ok) r++;
       });
       res.textContent = "本组答对 " + r + " / " + units.length + (empty ? "（" + empty + " 题未答）" : "");
-      /* 错题本：答错的题记进去；一道题（矩阵的一行）全部答对就从错题本里去掉 */
-      const W = lsGet(WKEY, {}), per = {};
+      /* 错题本（分级复习）：答错的题记进去，回到第 0 级、马上要复习；
+         在错题本里答对升一级，下次复习隔 1、3、7、14 天；到第 4 级算“已掌握”，不自动移出 */
+      const W = lsGet(WKEY, {}), per = {}, now = Date.now(), DAY = 864e5, GAP = [1, 3, 7, 14];
       units.forEach((u) => { (per[u.key] = per[u.key] || []).push(u.id in S.ok ? S.ok[u.id] : null); });
       for (const [k, vs] of Object.entries(per)) {
-        if (vs.some((x) => x === false)) W[k] = { t: Date.now() };
-        else if (vs.every((x) => x === true)) delete W[k];
+        const w = W[k];
+        if (vs.some((x) => x === false)) W[k] = { lv: 0, due: now, n: ((w && w.n) || 0) + 1 };
+        else if (D.review && w && vs.every((x) => x === true)) { const lv = Math.min((w.lv || 0) + 1, 4); W[k] = Object.assign(w, { lv, due: now + GAP[Math.min(lv, 4) - 1] * DAY }); }
       }
       lsSet(WKEY, W);
       if (n) showWhy();
@@ -731,8 +737,11 @@ document.querySelectorAll(".pg").forEach((p) => {
   if (done === t) p.classList.add("full");
 });
 if (DD) $("sum").textContent = "已做 " + DD + " / " + TT + " 题，答对 " + RR + " 题。";
-const WN = Object.keys(lsGet("rwb1:__wrong", {})).length, wl = $("wlink");
-if (wl) { if (WN) { wl.hidden = false; wl.querySelector("b").textContent = String(WN); } }
+const WW = Object.values(lsGet("rwb1:__wrong", {})), wl = $("wlink");
+if (wl && WW.length) {
+  const due = WW.filter((w) => (w.lv || 0) < 4 && (w.due || 0) <= Date.now()).length;
+  wl.hidden = false; wl.querySelector("b").textContent = WW.length + " 题" + (due ? "，今天要复习 " + due + " 题" : "");
+}
 """
 
 
@@ -740,9 +749,12 @@ ROUTER_JS = r"""
 /* 单文件版的页内导航：#<页面名> 是某一节，空 hash 是目录；浏览器的后退键可用 */
 const appEl = document.getElementById("app");
 /* 错题本（#wrong）：从各节数据里挑出记在错题本里的题，组成一节来练；矩阵整行练，其余按小题 */
-function wrongData() {
-  const W = lsGet("rwb1:__wrong", {}), by = {};
+const LEVEL = ["第 0 级", "第 1 级", "第 2 级", "第 3 级", "已掌握"];
+function wrongData(mode) {
+  const W = lsGet("rwb1:__wrong", {}), by = {}, now = Date.now();
+  const want = (w) => mode === "all" ? true : mode === "done" ? (w.lv || 0) >= 4 : (w.lv || 0) < 4 && (w.due || 0) <= now;
   for (const k of Object.keys(W)) {
+    if (!want(W[k])) continue;
     const [f, gid, i] = k.split("|");
     if (!APP.secs[f]) continue;
     (by[f + "|" + gid] = by[f + "|" + gid] || { f, gid, idx: [] }).idx.push(Number(i));
@@ -754,24 +766,36 @@ function wrongData() {
     if (!e) continue;
     const idx = e.idx.sort((a, b) => a - b), c = JSON.parse(JSON.stringify(g));
     c.id = g.id + "~w"; c.from = APP.secs[sec].title.split("　")[0] + "　";
+    const lv = [...new Set(idx.map((i) => (W[sec + "|" + g.id + "|" + i] || {}).lv || 0))].sort();
+    c.from += lv.map((x) => LEVEL[x]).join("、") + "　";
     const pick = (xs) => idx.filter((i) => xs[i]).map((i) => Object.assign(xs[i], { src: { f: sec, g: g.id, i } }));
     if (g.type === "matrix") { c.rows = pick(c.rows); total += c.rows.length * (c.cols.length - c.given.length); }
     else { c.items = pick(c.items); total += c.items.length; }
     groups.push(c);
   }
-  return { file: "__wrong", total, groups };
+  return { file: "__wrong", total, groups, review: true };
 }
 function route() {
   const h = decodeURIComponent(location.hash.replace(/^#/, ""));
   const sec = APP.secs[h];
   if (window.RuInput) RuInput.keyboard(false);
-  if (h === "wrong") {
-    const D = wrongData();
+  if (/^wrong(-all|-done)?$/.test(h)) {
+    const mode = h === "wrong-all" ? "all" : h === "wrong-done" ? "done" : "due";
+    const D = wrongData(mode);
     lsDel("rwb1:__wrong-page");
     appEl.innerHTML = APP.wrong;
     document.title = "错题本 · " + APP.title;
+    /* 分级统计和切换：今天要复习 / 全部 / 已掌握 */
+    const W = Object.values(lsGet("rwb1:__wrong", {})), now = Date.now();
+    const cnt = { due: W.filter((w) => (w.lv || 0) < 4 && (w.due || 0) <= now).length, all: W.length, done: W.filter((w) => (w.lv || 0) >= 4).length };
+    const tabs = el("div", "wtabs");
+    [["due", "#wrong", "今天要复习"], ["all", "#wrong-all", "全部"], ["done", "#wrong-done", "已掌握"]].forEach(([k, href, t]) => {
+      const a = el("a", k === mode ? "on" : "", t + " " + cnt[k]); a.href = href; tabs.append(a);
+    });
+    const lv = el("div", "wlv"); lv.textContent = LEVEL.map((x, i) => x + " " + W.filter((w) => Math.min(w.lv || 0, 4) === i).length).join("　");
+    document.querySelector("h1").after(tabs, lv);
     if (D.groups.length) { renderSection(Object.assign(D, { file: "__wrong-page" })); }
-    else { document.getElementById("groups").append(el("p", "lead", "错题本是空的。")); document.querySelector(".bar").hidden = true; document.querySelector(".gact.end").hidden = true; }
+    else { document.getElementById("groups").append(el("p", "lead", mode === "due" && cnt.all ? "今天没有要复习的题。" : "这里还没有题。")); document.querySelector(".bar").hidden = true; }
     const r = document.getElementById("reset");
     if (r) { r.textContent = "清空错题本"; r.onclick = () => { if (!confirm("清空错题本？")) return; lsDel("rwb1:__wrong"); route(); }; }
     window.scrollTo(0, 0);
@@ -900,7 +924,7 @@ def build(bk, src, out, custom):
     if custom:
         return
     hash_link = lambda f: f"#{f}" if f else "#"
-    wrong_link = '<a class="wlink" id="wlink" href="#wrong" hidden>错题本 · <b></b> 题</a>'
+    wrong_link = '<a class="wlink" id="wlink" href="#wrong" hidden>错题本 · <b></b></a>'
     app = {"title": book_title, "index": index_body(hash_link), "wrong": wrong_body("#"), "order": [sec["file"] for sec in secs],
            "secs": {sec["file"]: {"title": f"练习 {sec['no']}　{workbook.plain(sec['topic'])}", "body": sec_body(k, hash_link),
                                   "data": {"file": sec["file"], "total": sec["total"], "groups": sec["groups"]}}
